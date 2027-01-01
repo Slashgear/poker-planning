@@ -226,8 +226,7 @@ jobs:
 
       - name: Install k6
         run: |
-          sudo gpg -k
-          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          curl -fsSL https://dl.k6.io/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/k6-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
           sudo apt-get update
           sudo apt-get install k6
@@ -500,64 +499,38 @@ jobs:
       name: production
       url: ${{ vars.SCW_PRODUCTION_URL }}
     env:
-      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
-      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
-      SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_PROJECT_ID }}
-      SCW_DEFAULT_ORGANIZATION_ID: ${{ secrets.SCW_ORGANIZATION_ID }}
+      SCW_CLI_VERSION: 2.70.0
+      SCW_CLI_SHA256: d43b2f7bab33f331f4d92a116333ede361cca465a77c9383f9537412fe795d42
     steps:
       - name: Install Scaleway CLI
         run: |
-          curl -s https://raw.githubusercontent.com/scaleway/scaleway-cli/master/scripts/get.sh | sudo sh
-
-      - name: Set lowercase repository owner
-        id: repo
-        run: echo "owner=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
-
-      - name: Extract version from tag
-        id: version
-        run: echo "tag=$(echo ${{ github.ref_name }} | sed 's/^v//')" >> $GITHUB_OUTPUT
+          curl -fsSL -o scw "https://github.com/scaleway/scaleway-cli/releases/download/v${SCW_CLI_VERSION}/scaleway-cli_${SCW_CLI_VERSION}_linux_amd64"
+          echo "${SCW_CLI_SHA256}  scw" | sha256sum --check
+          sudo install -m 755 scw /usr/local/bin/scw
 
       - name: Deploy to production
+        env:
+          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_PROJECT_ID }}
+          SCW_DEFAULT_ORGANIZATION_ID: ${{ secrets.SCW_ORGANIZATION_ID }}
+          CONTAINER_ID: ${{ secrets.SCW_PRODUCTION_CONTAINER_ID }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          scw container container update \
-            ${{ secrets.SCW_PRODUCTION_CONTAINER_ID }} \
-            region=${{ env.SCW_DEFAULT_REGION }} \
-            registry-image=${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/poker-planning:${{ steps.version.outputs.tag }} \
-            secret-environment-variables.0.key=REDIS_URL \
-            secret-environment-variables.0.value=${{ secrets.REDIS_URL }} \
-            health-check.http.path=/api/health \
-            health-check.failure-threshold=3 \
-            health-check.interval=30s \
-            redeploy=true
+          IMAGE="${REGISTRY}/${OWNER,,}/poker-planning:${GITHUB_REF_NAME#v}"
+          # The health check set on the container is left untouched
+          timeout 600 scw container container update "$CONTAINER_ID" \
+            region="$SCW_DEFAULT_REGION" \
+            image="$IMAGE" \
+            secret-environment-variables.REDIS_URL="$REDIS_URL" \
+            --wait > /dev/null
 
-      - name: Wait for deployment to complete
-        run: |
-          echo "Waiting for deployment to complete..."
-          MAX_ATTEMPTS=60
-          ATTEMPT=0
-
-          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-            STATUS=$(scw container container get \
-              ${{ secrets.SCW_PRODUCTION_CONTAINER_ID }} \
-              region=${{ env.SCW_DEFAULT_REGION }} \
-              -o json | jq -r '.status')
-
-            echo "Attempt $((ATTEMPT + 1))/$MAX_ATTEMPTS - Current status: $STATUS"
-
-            if [ "$STATUS" = "ready" ]; then
-              echo "✅ Deployment successful!"
-              exit 0
-            elif [ "$STATUS" = "error" ]; then
-              echo "❌ Deployment failed with error status"
-              exit 1
-            fi
-
-            ATTEMPT=$((ATTEMPT + 1))
-            sleep 10
-          done
-
-          echo "❌ Deployment timed out after $((MAX_ATTEMPTS * 10)) seconds"
-          exit 1
+          scw container container get "$CONTAINER_ID" region="$SCW_DEFAULT_REGION" -o json > container.json
+          STATUS=$(jq -r '.status' container.json)
+          DEPLOYED=$(jq -r '.image' container.json)
+          echo "Status: $STATUS, image: $DEPLOYED"
+          [ "$STATUS" = "ready" ] && [ "$DEPLOYED" = "$IMAGE" ]
 
   # Job: Create GitHub Release
   create-release:
