@@ -348,7 +348,9 @@ pnpm format
 ```
 poker-planning/
 ├── server/              # Hono API server
-│   ├── index.ts        # API endpoints and SSE handling
+│   ├── index.ts        # Server startup and periodic cleanup
+│   ├── app.ts          # Middlewares, static files and API mounting
+│   ├── openapi.ts      # API endpoints and SSE handling
 │   ├── storage.ts      # Redis/Valkey storage layer for rooms
 │   └── redis.ts        # Redis/Valkey client wrapper
 ├── src/

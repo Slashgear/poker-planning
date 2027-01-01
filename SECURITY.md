@@ -6,8 +6,8 @@ We release patches for security vulnerabilities. Currently supported versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 2.x.x   | :white_check_mark: |
-| < 2.0   | :x:                |
+| 3.x.x   | :white_check_mark: |
+| < 3.0   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -39,10 +39,11 @@ We prefer all communications to be in English or French.
 
 This project implements several security measures:
 
-- **Rate Limiting**: 60 requests per minute per IP address (production only)
+- **Rate Limiting**: 600 requests and 30 room creations per minute per IP address (production only)
 - **Input Validation**: Strict validation for votes, names, and room codes
 - **Content Security Policy (CSP)**: Prevents XSS and clickjacking attacks (production only)
 - **Security Headers**: X-Frame-Options, X-Content-Type-Options, X-XSS-Protection
+- **Room Limits**: Maximum 100 members per room, and only members receive its updates
 - **Body Size Limiting**: Maximum 1KB request body size
 - **Redis TLS**: Secure connection to Redis in production
 

@@ -138,9 +138,15 @@ export function useRoom(roomCode: string) {
     [roomCode],
   );
 
-  // SSE connection with auto-reconnect on visibility/network restore
   useEffect(() => {
     fetchRoomInfo();
+  }, [fetchRoomInfo]);
+
+  // SSE connection with auto-reconnect on visibility/network restore.
+  // The server only accepts members, so it starts once the room is joined.
+  const memberId = roomInfo?.currentMember?.id;
+  useEffect(() => {
+    if (!memberId) return;
 
     let eventSource: EventSource;
 
@@ -157,6 +163,10 @@ export function useRoom(roomCode: string) {
 
       eventSource.onerror = () => {
         setIsConnected(false);
+        // Refused by the server: the member was removed or the room is gone
+        if (eventSource.readyState === EventSource.CLOSED) {
+          fetchRoomInfo();
+        }
       };
     };
 
@@ -184,7 +194,7 @@ export function useRoom(roomCode: string) {
       document.removeEventListener("visibilitychange", reconnect);
       window.removeEventListener("online", handleOnline);
     };
-  }, [roomCode, fetchRoomInfo]);
+  }, [roomCode, memberId, fetchRoomInfo]);
 
   return {
     roomState,

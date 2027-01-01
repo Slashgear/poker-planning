@@ -1,12 +1,22 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
+import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { RoomStorage, type RoomState } from "./storage.js";
-import { isValidVote, isValidName, isValidRoomCode } from "./security.js";
+import { isValidVote, isValidName, isValidRoomCode, isValidSessionId } from "./security.js";
 
 // Constants
 const SESSION_DURATION = 2 * 60 * 60 * 1000; // 2 hours
+const MAX_MEMBERS_PER_ROOM = 100;
+const MAX_STREAMS_PER_ROOM = 300; // A member can have several tabs open
+const SSE_PING_INTERVAL = 30000; // 30 seconds
+
+// Session of the caller, ignored if it was not issued by this server
+function getSessionId(c: Context): string | undefined {
+  const sessionId = getCookie(c, "session_id");
+  return isValidSessionId(sessionId) ? sessionId : undefined;
+}
 
 // Zod schemas
 const RoomCodeSchema = z
@@ -178,7 +188,6 @@ export function createOpenAPIApp(
   app.openapi(createRoomRoute, async (c) => {
     const code = await generateRoomCode();
     await storage.createRoom(code);
-    roomClients.set(code, new Set());
     return c.json({ code });
   });
 
@@ -222,7 +231,7 @@ export function createOpenAPIApp(
       return c.json({ error: "Room not found" }, 404);
     }
 
-    const sessionId = getCookie(c, "session_id");
+    const sessionId = getSessionId(c);
     const currentMember = sessionId ? room.members.get(sessionId) : null;
 
     return c.json({
@@ -288,6 +297,14 @@ export function createOpenAPIApp(
           },
         },
       },
+      403: {
+        description: "Room is full",
+        content: {
+          "application/json": {
+            schema: ErrorSchema,
+          },
+        },
+      },
       404: {
         description: "Room not found",
         content: {
@@ -335,14 +352,19 @@ export function createOpenAPIApp(
     }
 
     // Create or get session
-    let sessionId = getCookie(c, "session_id");
+    let sessionId = getSessionId(c);
     if (!sessionId) {
       sessionId = generateSessionId();
     }
 
-    // Create member
+    const existingMember = room.members.get(sessionId);
+    if (!existingMember && room.members.size >= MAX_MEMBERS_PER_ROOM) {
+      return c.json({ error: "Room is full" }, 403);
+    }
+
+    // Create member. The public ID is sent to the whole room, the session ID never is.
     const member = {
-      id: sessionId,
+      id: existingMember?.id ?? crypto.randomUUID(),
       name,
       vote: null as number | string | null,
       lastActivity: Date.now(),
@@ -354,10 +376,9 @@ export function createOpenAPIApp(
     // Increment cumulative participants counter
     await storage.incrementStat("participants");
 
-    console.log(`[MEMBER_JOINED] Room ${code}: Member "${name}" joined (${sessionId})`, {
+    console.log(`[MEMBER_JOINED] Room ${code}: Member ${member.id} joined`, {
       roomCode: code,
-      memberId: sessionId,
-      memberName: name,
+      memberId: member.id,
       totalMembers: room.members.size,
     });
 
@@ -366,6 +387,8 @@ export function createOpenAPIApp(
       httpOnly: true,
       maxAge: SESSION_DURATION / 1000,
       sameSite: "Lax",
+      // Not forced in production: self-hosted instances can run over plain HTTP
+      secure: c.req.header("x-forwarded-proto") === "https",
       path: "/",
     });
 
@@ -373,7 +396,7 @@ export function createOpenAPIApp(
 
     return c.json({
       success: true,
-      memberId: sessionId,
+      memberId: member.id,
       name,
     });
   });
@@ -463,7 +486,7 @@ export function createOpenAPIApp(
       return c.json({ error: "Room not found" }, 404);
     }
 
-    const sessionId = getCookie(c, "session_id");
+    const sessionId = getSessionId(c);
     if (!sessionId) {
       return c.json({ error: "Not authenticated" }, 401);
     }
@@ -538,7 +561,7 @@ export function createOpenAPIApp(
       return c.json({ error: "Room not found" }, 404);
     }
 
-    const sessionId = getCookie(c, "session_id");
+    const sessionId = getSessionId(c);
     if (!sessionId || !room.members.has(sessionId)) {
       return c.json({ error: "Not a member of this room" }, 403);
     }
@@ -599,7 +622,7 @@ export function createOpenAPIApp(
       return c.json({ error: "Room not found" }, 404);
     }
 
-    const sessionId = getCookie(c, "session_id");
+    const sessionId = getSessionId(c);
     if (!sessionId || !room.members.has(sessionId)) {
       return c.json({ error: "Not a member of this room" }, 403);
     }
@@ -666,32 +689,26 @@ export function createOpenAPIApp(
       return c.json({ error: "Room not found" }, 404);
     }
 
-    const sessionId = getCookie(c, "session_id");
+    const sessionId = getSessionId(c);
     if (!sessionId || !room.members.has(sessionId)) {
       return c.json({ error: "Not a member of this room" }, 403);
     }
 
-    if (!room.members.has(memberId)) {
+    const target = Array.from(room.members).find(([, m]) => m.id === memberId);
+    if (!target) {
       return c.json({ error: "Member not found" }, 404);
     }
 
-    const removedMember = room.members.get(memberId);
     const removedBy = room.members.get(sessionId);
-
-    room.members.delete(memberId);
+    room.members.delete(target[0]);
     await storage.updateRoom(room);
 
-    console.log(
-      `[MEMBER_REMOVED_MANUALLY] Room ${code}: Member "${removedMember?.name}" removed by "${removedBy?.name}"`,
-      {
-        roomCode: code,
-        removedMemberId: memberId,
-        removedMemberName: removedMember?.name,
-        removedBy: sessionId,
-        removedByName: removedBy?.name,
-        remainingMembers: room.members.size,
-      },
-    );
+    console.log(`[MEMBER_REMOVED_MANUALLY] Room ${code}: Member ${memberId} removed`, {
+      roomCode: code,
+      removedMemberId: memberId,
+      removedBy: removedBy?.id,
+      remainingMembers: room.members.size,
+    });
 
     await broadcastToRoom(code);
 
@@ -707,82 +724,65 @@ export function createOpenAPIApp(
       return c.json({ error: "Room not found" }, 404);
     }
 
-    // Update member activity if they have a session
-    const sessionId = getCookie(c, "session_id");
-    if (sessionId) {
-      const member = room.members.get(sessionId);
-      if (member) {
-        member.lastActivity = Date.now();
-        await storage.updateRoom(room);
-      }
+    // Only members can follow the room
+    const sessionId = getSessionId(c);
+    const member = sessionId ? room.members.get(sessionId) : undefined;
+    if (!sessionId || !member) {
+      return c.json({ error: "Not a member of this room" }, 403);
+    }
+
+    const memberId = member.id;
+    if ((roomClients.get(code)?.size ?? 0) >= MAX_STREAMS_PER_ROOM) {
+      return c.json({ error: "Too many connections" }, 429);
     }
 
     return streamSSE(c, async (stream) => {
       const sendUpdate = (data: RoomState) => {
-        stream.writeSSE({
+        // Stop sending the room to someone who was removed from it
+        if (!data.members.some((m) => m.id === memberId)) {
+          unsubscribe();
+          void stream.close();
+          return;
+        }
+        void stream.writeSSE({
           data: JSON.stringify(data),
           event: "update",
         });
       };
 
-      // Add client to room
-      const clients = roomClients.get(code);
-      if (clients) {
-        clients.add(sendUpdate);
-      }
-
-      // Send current state
-      await stream.writeSSE({
-        data: JSON.stringify(getRoomState(room)),
-        event: "update",
-      });
-
-      // Cleanup on disconnect
-      stream.onAbort(() => {
+      const unsubscribe = () => {
         const clients = roomClients.get(code);
-        if (clients) {
-          clients.delete(sendUpdate);
+        clients?.delete(sendUpdate);
+        if (clients?.size === 0) {
+          roomClients.delete(code);
         }
-      });
+      };
 
-      // Keep alive
-      while (true) {
-        await stream.sleep(30000);
-        await stream.writeSSE({
-          data: "ping",
-          event: "ping",
-        });
+      // Add client to room
+      const clients = roomClients.get(code) ?? new Set();
+      clients.add(sendUpdate);
+      roomClients.set(code, clients);
+      stream.onAbort(unsubscribe);
 
-        // Update activity
-        if (sessionId) {
+      try {
+        // Read the room again after each wait: update the activity, send the state, ping
+        for (let first = true; !stream.aborted && !stream.closed; first = false) {
           const latestRoom = await storage.getRoom(code);
-          if (!latestRoom) {
-            console.log(
-              `[SSE_ROOM_DISAPPEARED] Room ${code}: Room disappeared during SSE keep-alive for member ${sessionId}`,
-              {
-                roomCode: code,
-                memberId: sessionId,
-              },
-            );
-            // Room was deleted, close the connection
-            break;
-          }
+          const latestMember = latestRoom?.members.get(sessionId);
+          if (!latestRoom || !latestMember) break;
 
-          const member = latestRoom.members.get(sessionId);
-          if (member) {
-            member.lastActivity = Date.now();
-            await storage.updateRoom(latestRoom);
+          latestMember.lastActivity = Date.now();
+          await storage.updateRoom(latestRoom);
+
+          if (first) {
+            sendUpdate(getRoomState(latestRoom));
           } else {
-            console.log(
-              `[SSE_MEMBER_DISAPPEARED] Room ${code}: Member ${sessionId} no longer in room during SSE keep-alive`,
-              {
-                roomCode: code,
-                memberId: sessionId,
-                remainingMembers: latestRoom.members.size,
-              },
-            );
+            await stream.writeSSE({ data: "ping", event: "ping" });
           }
+          await stream.sleep(SSE_PING_INTERVAL);
         }
+      } finally {
+        unsubscribe();
       }
     });
   });

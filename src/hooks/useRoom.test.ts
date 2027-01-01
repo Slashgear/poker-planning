@@ -6,11 +6,19 @@ import { createRoom, useRoom } from "./useRoom";
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
+// Let the room info request, its state update and the effects that follow complete
+async function settle() {
+  await act(async () => {});
+  await act(async () => {});
+}
+
 // ─── MockEventSource ──────────────────────────────────────────────────────────
 
 type EventHandler = (event: { data: string }) => void;
 
 class MockEventSource {
+  static CLOSED = 2;
+  readyState = 1;
   url: string;
   withCredentials: boolean;
   private listeners: Map<string, EventHandler[]> = new Map();
@@ -135,7 +143,7 @@ describe("useRoom SSE reconnection", () => {
   it("creates an EventSource on mount and fetches room info", async () => {
     const { unmount } = renderHook(() => useRoom("ABC123"));
 
-    await act(async () => {});
+    await settle();
 
     expect(MockEventSource.instances).toHaveLength(1);
     expect(MockEventSource.instances[0].url).toMatch(/\/api\/rooms\/ABC123\/events/);
@@ -147,10 +155,43 @@ describe("useRoom SSE reconnection", () => {
     unmount();
   });
 
+  it("does not open an EventSource before joining the room", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...roomInfoResponse, currentMember: null }),
+    });
+    const { unmount } = renderHook(() => useRoom("ABC123"));
+
+    await settle();
+
+    expect(MockEventSource.instances).toHaveLength(0);
+
+    unmount();
+  });
+
+  it("goes back to the join form when the server refuses the connection", async () => {
+    const { result, unmount } = renderHook(() => useRoom("ABC123"));
+
+    await settle();
+
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...roomInfoResponse, currentMember: null }),
+    });
+    const instance = MockEventSource.instances[0];
+    instance.readyState = MockEventSource.CLOSED;
+    await act(async () => instance.simulateError());
+    await settle();
+
+    expect(result.current.roomInfo?.currentMember).toBeNull();
+
+    unmount();
+  });
+
   it("sets isConnected=true when an update event arrives", async () => {
     const { result, unmount } = renderHook(() => useRoom("ABC123"));
 
-    await act(async () => {});
+    await settle();
 
     const instance = MockEventSource.instances[0];
     act(() => {
@@ -165,7 +206,7 @@ describe("useRoom SSE reconnection", () => {
   it("sets isConnected=false on SSE error", async () => {
     const { result, unmount } = renderHook(() => useRoom("ABC123"));
 
-    await act(async () => {});
+    await settle();
 
     // First simulate a successful update so we start connected
     act(() => {
@@ -188,7 +229,7 @@ describe("useRoom SSE reconnection", () => {
   it("reconnects (new EventSource + fetchRoomInfo) when page becomes visible after being hidden", async () => {
     const { unmount } = renderHook(() => useRoom("ABC123"));
 
-    await act(async () => {});
+    await settle();
 
     expect(MockEventSource.instances).toHaveLength(1);
     const firstInstance = MockEventSource.instances[0];
@@ -227,7 +268,7 @@ describe("useRoom SSE reconnection", () => {
   it("reconnects (new EventSource + fetchRoomInfo) when network comes back online", async () => {
     const { unmount } = renderHook(() => useRoom("ABC123"));
 
-    await act(async () => {});
+    await settle();
 
     expect(MockEventSource.instances).toHaveLength(1);
     const firstInstance = MockEventSource.instances[0];
@@ -250,7 +291,7 @@ describe("useRoom SSE reconnection", () => {
 
     const { unmount } = renderHook(() => useRoom("ABC123"));
 
-    await act(async () => {});
+    await settle();
 
     const instance = MockEventSource.instances[0];
     unmount();
