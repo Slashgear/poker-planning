@@ -18,12 +18,8 @@ export function getRedisClient(): Redis {
       enableOfflineQueue: true,
       connectTimeout: 10000,
       retryStrategy: (times) => {
-        if (times > 10) {
-          console.error("Redis max retries reached");
-          return null;
-        }
-        const delay = Math.min(times * 50, 2000);
-        return delay;
+        // Never give up: the server must recover when Redis comes back
+        return Math.min(times * 50, 2000);
       },
       reconnectOnError: (err) => {
         const targetError = "READONLY";

@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { isValidVote, isValidName, isValidRoomCode, securityHeaders } from "./security.js";
+import {
+  getClientIp,
+  isValidVote,
+  isValidName,
+  isValidRoomCode,
+  securityHeaders,
+} from "./security.js";
 import type { Context } from "hono";
 
 describe("isValidVote", () => {
@@ -84,6 +90,18 @@ describe("isValidRoomCode", () => {
     expect(isValidRoomCode(null)).toBe(false);
     expect(isValidRoomCode(undefined)).toBe(false);
     expect(isValidRoomCode(123456)).toBe(false);
+  });
+});
+
+describe("getClientIp", () => {
+  it("ignores forged entries when the number of proxies is known", () => {
+    expect(getClientIp("forged, 192.0.2.1", 1)).toBe("192.0.2.1");
+    expect(getClientIp("forged, 192.0.2.1, 10.0.0.1", 2)).toBe("192.0.2.1");
+  });
+
+  it("uses the first entry when the number of proxies is unknown", () => {
+    expect(getClientIp("192.0.2.1, 10.0.0.1", 0)).toBe("192.0.2.1");
+    expect(getClientIp(undefined, 0)).toBe("unknown");
   });
 });
 

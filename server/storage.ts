@@ -3,7 +3,7 @@ import type { Redis } from "ioredis";
 
 // Types
 export interface Member {
-  id: string;
+  id: string; // Public ID, sent to the whole room. Never the session ID.
   name: string;
   vote: number | string | null;
   lastActivity: number;
@@ -11,7 +11,7 @@ export interface Member {
 
 export interface Room {
   code: string;
-  members: Map<string, Member>;
+  members: Map<string, Member>; // Keyed by session ID, which must stay secret
   showResults: boolean;
   createdAt: number;
 }
@@ -178,20 +178,18 @@ export class RoomStorage {
       let modified = false;
       const inactiveMembersRemoved: Array<{
         id: string;
-        name: string;
         inactiveDuration: number;
       }> = [];
 
       // Remove inactive members
-      for (const [memberId, member] of room.members) {
+      for (const [sessionId, member] of room.members) {
         const inactiveDuration = now - member.lastActivity;
         if (inactiveDuration > inactivityTimeout) {
           inactiveMembersRemoved.push({
-            id: memberId,
-            name: member.name,
+            id: member.id,
             inactiveDuration: Math.round(inactiveDuration / 1000), // Convert to seconds
           });
-          room.members.delete(memberId);
+          room.members.delete(sessionId);
           modified = true;
         }
       }

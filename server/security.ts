@@ -19,52 +19,61 @@ export function isValidRoomCode(code: unknown): boolean {
   return /^[A-Z0-9]{6}$/.test(code);
 }
 
-// Rate limiting using Redis
+// Session IDs are only accepted in the format issued by the server
+export function isValidSessionId(id: unknown): id is string {
+  if (typeof id !== "string") return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+}
+
+// Client address from X-Forwarded-For. Each proxy appends the address it saw, so only the
+// last entries can be trusted. Set TRUSTED_PROXY_HOPS to the number of proxies in front of
+// the app. Without it, the first entry is used: clients can forge it, but users are never
+// all counted together behind the address of a proxy.
+export function getClientIp(forwardedFor: string | undefined, trustedHops: number): string {
+  const entries = (forwardedFor ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const index = trustedHops > 0 ? Math.max(entries.length - trustedHops, 0) : 0;
+  return (entries[index] ?? "unknown").slice(0, 64);
+}
+
+// Rate limiting using Redis, per client address. A whole team can share one address.
 const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 60; // 60 requests per minute
 
-export async function rateLimiter(c: Context, next: Next) {
-  // Skip rate limiting in development/test environments
-  if (process.env.NODE_ENV !== "production") {
-    await next();
-    return;
-  }
-
-  const redis = getRedisClient();
-  const ip = c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || "unknown";
-  const key = `rate_limit:${ip}`;
-
-  try {
-    const current = await redis.incr(key);
-
-    if (current === 1) {
-      // Set expiry on first request
-      await redis.pexpire(key, RATE_LIMIT_WINDOW);
+function createRateLimiter(scope: string, maxRequests: number) {
+  return async (c: Context, next: Next) => {
+    // Skip in development/test, and for the platform health check
+    if (process.env.NODE_ENV !== "production" || c.req.path === "/api/health") {
+      return next();
     }
 
-    if (current > MAX_REQUESTS_PER_WINDOW) {
+    const ip = getClientIp(
+      c.req.header("x-forwarded-for"),
+      Number(process.env.TRUSTED_PROXY_HOPS) || 0,
+    );
+    const window = Math.floor(Date.now() / RATE_LIMIT_WINDOW);
+    const key = `rate_limit:${scope}:${ip}:${window}`;
+
+    let current = 0;
+    try {
+      const redis = getRedisClient();
+      current = await redis.incr(key);
+      await redis.pexpire(key, RATE_LIMIT_WINDOW);
+    } catch (error) {
+      // Fail open - allow request if Redis is down
+      console.error("Rate limiter error:", error);
+    }
+
+    if (current > maxRequests) {
       return c.json({ error: "Too many requests" }, 429);
     }
-
-    await next();
-  } catch (error) {
-    console.error("Rate limiter error:", error);
-    // Fail open - allow request if Redis is down
-    await next();
-  }
+    return next();
+  };
 }
 
-// Body size limiter middleware
-const MAX_BODY_SIZE = 1024; // 1KB
-export async function bodySizeLimiter(c: Context, next: Next) {
-  const contentLength = c.req.header("content-length");
-
-  if (contentLength && parseInt(contentLength) > MAX_BODY_SIZE) {
-    return c.json({ error: "Payload too large" }, 413);
-  }
-
-  await next();
-}
+export const rateLimiter = createRateLimiter("api", 600);
+export const createRoomRateLimiter = createRateLimiter("create_room", 30);
 
 // Security headers middleware
 export async function securityHeaders(c: Context, next: Next) {
