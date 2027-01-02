@@ -11,7 +11,7 @@ Thank you for your interest in contributing to Poker Planning! This document des
    - A descriptive title
    - Steps to reproduce the bug
    - Expected behavior vs observed behavior
-   - Your environment (OS, Node version, browser)
+   - Your environment (OS, Bun version, browser)
    - Screenshots if applicable
 
 ### Proposing a Feature
@@ -45,10 +45,10 @@ git clone https://github.com/YOUR-USERNAME/poker-planning.git
 cd poker-planning
 
 # Install dependencies
-pnpm install
+bun install
 
 # Install Playwright
-pnpm exec playwright install chromium
+bunx playwright install chromium
 
 # Setup Redis (required)
 # Option 1: Docker Compose (recommended)
@@ -72,10 +72,10 @@ cp .env.example .env
 
 ```bash
 # Terminal 1 - SSE server
-pnpm run dev:server
+bun run dev:server
 
 # Terminal 2 - Frontend
-pnpm run dev
+bun run dev
 ```
 
 ### Environment Variables
@@ -96,10 +96,10 @@ Before submitting code, make sure all tests pass:
 
 ```bash
 # Run all tests
-pnpm test
+bun run test
 
 # Tests with UI for debugging
-pnpm test:ui
+bun run test:ui
 ```
 
 ### Linting
@@ -108,10 +108,10 @@ Before submitting code, make sure linting passes:
 
 ```bash
 # Run linter
-pnpm lint
+bun run lint:check
 
 # Auto-fix issues
-pnpm format
+bun run format
 ```
 
 ## Code Conventions
@@ -264,8 +264,8 @@ tests/
 ## PR Checklist
 
 - [ ] Code compiles without TypeScript errors
-- [ ] All tests pass (`pnpm test`)
-- [ ] Linting passes (`pnpm lint`)
+- [ ] All tests pass (`bun run test`)
+- [ ] Linting passes (`bun run lint:check`)
 - [ ] Code follows project conventions
 - [ ] Redis is running for local tests
 - [ ] Environment variables are documented if added
@@ -296,7 +296,7 @@ Follow [Semantic Versioning](https://semver.org/):
 
 2. **Update version in package.json** (if applicable)
    ```bash
-   pnpm version patch  # or minor, major
+   bun pm version patch  # or minor, major
    ```
 
 3. **Create and push a tag**

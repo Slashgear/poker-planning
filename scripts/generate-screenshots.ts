@@ -1,6 +1,5 @@
 import { chromium } from "@playwright/test";
 import { PlanningPage } from "../tests/helpers/planning-page";
-import sharp from "sharp";
 import { readdir, stat } from "fs/promises";
 
 const SCREENSHOTS_DIR = "./public";
@@ -20,10 +19,10 @@ async function optimizeScreenshots() {
     const filePath = `${SCREENSHOTS_DIR}/${file}`;
     const originalSize = (await stat(filePath)).size;
 
-    await sharp(filePath)
+    const optimized = await new Bun.Image(Bun.file(filePath))
       .png({ compressionLevel: 9, palette: true })
-      .toBuffer()
-      .then((buffer) => sharp(buffer).toFile(filePath));
+      .bytes();
+    await Bun.write(filePath, optimized);
 
     const optimizedSize = (await stat(filePath)).size;
     const savings = (((originalSize - optimizedSize) / originalSize) * 100).toFixed(1);

@@ -28,10 +28,6 @@ on:
     tags:
       - 'v*'
 
-env:
-  PNPM_VERSION: 10.17.0
-  NODE_VERSION: 22
-
 jobs:
   heavy-load-tests:
     runs-on: ubuntu-latest
@@ -55,19 +51,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Install k6
         run: |
@@ -78,7 +68,7 @@ jobs:
 
       - name: Start application server
         run: |
-          pnpm run dev:server &
+          bun run dev:server &
           echo $! > server.pid
           # Wait for server to be ready
           timeout 30 bash -c 'until curl -f http://localhost:3001/api/health; do sleep 1; done'
@@ -89,7 +79,7 @@ jobs:
         run: |
           echo "## 🔥 Stress Test (1000 users)" >> $GITHUB_STEP_SUMMARY
           echo "Starting stress test..." >> $GITHUB_STEP_SUMMARY
-          pnpm run test:load:stress | tee stress-test-output.txt
+          bun run test:load:stress | tee stress-test-output.txt
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Results" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -102,7 +92,7 @@ jobs:
         run: |
           echo "## 🎯 Realistic Sessions Test" >> $GITHUB_STEP_SUMMARY
           echo "Starting realistic sessions test..." >> $GITHUB_STEP_SUMMARY
-          pnpm run test:load:realistic | tee realistic-test-output.txt
+          bun run test:load:realistic | tee realistic-test-output.txt
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Results" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -115,7 +105,7 @@ jobs:
         run: |
           echo "## ⚡ SSE Endurance Test" >> $GITHUB_STEP_SUMMARY
           echo "Starting SSE endurance test..." >> $GITHUB_STEP_SUMMARY
-          pnpm run test:load:sse | tee sse-test-output.txt
+          bun run test:load:sse | tee sse-test-output.txt
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Results" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY

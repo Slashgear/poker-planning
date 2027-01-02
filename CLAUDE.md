@@ -8,6 +8,7 @@ This is a poker planning web application for agile task estimation using the Fib
 
 **Tech Stack:**
 - **Frontend**: Preact 10, Tailwind CSS 4, preact-iso (router)
+- **Runtime and tooling**: Bun (version pinned in `package.json`)
 - **Backend**: Hono server with Server-Sent Events
 - **Storage**: Redis for room state persistence
 - **State**: Session cookies (httpOnly, 2h)
@@ -34,6 +35,9 @@ This is a poker planning web application for agile task estimation using the Fib
 - Never read a room with `getRoom()` to save it later: votes sent in between would be lost
 - `change` may run several times (another instance can save the room first): keep side effects out of it
 
+### Server-Sent Events
+- `idleTimeout` in `server/index.ts` must stay above the 30 seconds between two pings, or Bun closes the live updates
+
 ### API Structure
 - `POST /api/rooms` - Create room
 - `POST /api/rooms/:code/join` - Join with name
@@ -58,25 +62,26 @@ This is a poker planning web application for agile task estimation using the Fib
 docker-compose up -d redis
 
 # Run both servers for development
-REDIS_URL=redis://localhost:6379 pnpm run dev:server  # Terminal 1 - API (port 3001)
-pnpm run dev                                          # Terminal 2 - Frontend (port 5173)
+REDIS_URL=redis://localhost:6379 bun run dev:server  # Terminal 1 - API (port 3001)
+bun run dev  # Terminal 2 - Frontend (port 5173)
 
 # Testing (requires Redis)
-REDIS_URL=redis://localhost:6379 pnpm test  # Run Playwright tests
-pnpm test:unit                               # Run Vitest unit tests
-pnpm lint                                    # Run oxlint
-pnpm format                                  # Check formatting with oxfmt
+REDIS_URL=redis://localhost:6379 bun run test  # Run Playwright tests
+bun run test:unit  # Run unit tests (bun test)
+bun run lint:check  # Run bun lint
+bun run format  # Check formatting with bun fmt
+bun run typecheck  # Run bun check
 
 # Load Testing (requires Redis + running server)
-pnpm test:load:basic      # Basic workflow (20 users, 3.5min)
-pnpm test:load:spike      # Spike test (100 users spike)
-pnpm test:load:stress     # Stress test (up to 1000 users, 17min)
-pnpm test:load:realistic  # Realistic sessions (500 users, 50-100 rooms, 18min)
-pnpm test:load:sse        # SSE endurance (1000 connections, 20min)
-pnpm test:load:all        # Run all standard tests
+bun run test:load:basic  # Basic workflow (20 users, 3.5min)
+bun run test:load:spike  # Spike test (100 users spike)
+bun run test:load:stress  # Stress test (up to 1000 users, 17min)
+bun run test:load:realistic  # Realistic sessions (500 users, 50-100 rooms, 18min)
+bun run test:load:sse  # SSE endurance (1000 connections, 20min)
+bun run test:load:all  # Run all standard tests
 
 # Bundle Analysis
-pnpm build:analyze        # Build with bundle size visualization (opens dist/stats.html)
+bun run build:analyze  # Build with bundle size visualization (opens dist/stats.html)
 
 # Docker
 docker-compose up -d --build  # Build and run full stack (port 3001)
@@ -91,12 +96,12 @@ docker-compose up -d --build  # Build and run full stack (port 3001)
 - Installable on mobile and desktop
 
 ### Build Process
-1. `tsc` - TypeScript compilation
+1. `bun check` - Type checking
 2. `vite build` - Frontend bundling
 
 ### Bundle Analysis
 - Uses `rollup-plugin-visualizer` for bundle size analysis
-- Run `pnpm build:analyze` to generate interactive visualization
+- Run `bun run build:analyze` to generate interactive visualization
 - Output: `dist/stats.html` with treemap view
 - Shows gzip and brotli compressed sizes
 - Helps identify optimization opportunities
@@ -131,7 +136,7 @@ All screenshots (1280x720) stored in `public/`:
 
 To regenerate screenshots (requires running frontend on port 5173):
 ```bash
-pnpm screenshots
+bun run screenshots
 ```
 
 ## Conventions
@@ -156,7 +161,7 @@ Husky runs format, lint, and typecheck before each commit.
    - Breaking change (`!`) → major (X.0.0)
 2. Run the version command:
    ```bash
-   pnpm version <major|minor|patch> -m "chore: release v%s"
+   bun pm version <major|minor|patch> -m "chore: release v%s"
    ```
 3. Push the commit and tag: `git push && git push --tags`
 4. GitHub Actions automatically creates the GitHub release from the tag

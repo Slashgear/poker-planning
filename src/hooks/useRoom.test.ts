@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "bun:test";
 import { renderHook, act } from "@testing-library/preact";
 import { createRoom, useRoom } from "./useRoom";
 
 // Mock fetch
 const mockFetch = vi.fn();
-global.fetch = mockFetch;
+global.fetch = mockFetch as unknown as typeof fetch;
 
 // Let the room info request, its state update and the effects that follow complete
 async function settle() {

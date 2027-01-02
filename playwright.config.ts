@@ -26,7 +26,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "NODE_ENV=test REDIS_URL=redis://localhost:6379 pnpm run dev:server",
+        "NODE_ENV=test REDIS_URL=redis://localhost:6379 bun run dev:server",
       url: "http://localhost:3001/api/health",
       timeout: 120000,
       reuseExistingServer: !process.env.CI,
@@ -34,7 +34,7 @@ export default defineConfig({
       stderr: "pipe",
     },
     {
-      command: "pnpm run dev",
+      command: "bun run dev",
       url: "http://localhost:5173",
       timeout: 120000,
       reuseExistingServer: !process.env.CI,
