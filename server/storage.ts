@@ -43,8 +43,23 @@ export interface GlobalStats {
 const ROOM_TTL = 2 * 60 * 60; // 2 hours in seconds
 const ROOM_KEY_PREFIX = "room:";
 const EMPTY_ROOM_GRACE_PERIOD = 60 * 60 * 1000; // 60 minutes - grace period before deleting empty rooms
+const MAX_UPDATE_ATTEMPTS = 50; // Only reached if other instances keep saving the same room
 const STATS_CACHE_TTL = 30; // 30 seconds - cache active stats to reduce Redis load
 const STATS_CACHE_KEY = "stats:active:cache";
+
+// Save a room only if it has not changed since it was read, and keep its expiry
+const REPLACE_SCRIPT = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+local ttl = redis.call("PTTL", KEYS[1])
+redis.call("SET", KEYS[1], ARGV[2], "PX", ttl > 0 and ttl or ${ROOM_TTL * 1000})
+return 1
+`;
+
+// Delete a room only if it has not changed since it was read
+const DELETE_SCRIPT = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call("DEL", KEYS[1])
+`;
 
 // Serialize room to JSON (convert Map to array)
 function serializeRoom(room: Room): string {
@@ -69,6 +84,7 @@ function deserializeRoom(data: string): Room {
 
 export class RoomStorage {
   private redis: Redis;
+  private pendingUpdates = new Map<string, Promise<void>>();
 
   constructor() {
     this.redis = getRedisClient();
@@ -107,27 +123,58 @@ export class RoomStorage {
     return deserializeRoom(data);
   }
 
-  async updateRoom(room: Room): Promise<void> {
-    const key = this.getRoomKey(room.code);
-    const ttl = await this.redis.ttl(key);
+  /**
+   * Read a room, change it and save it, without losing what others save meanwhile.
+   * Updates of a room run one after the other in this process. If another instance
+   * saved the room in between, the change is applied again to the latest version.
+   * @param change - Changes the room in place. May run several times: no side effects.
+   * @returns The saved room and the result of `change`, or null if the room is gone
+   */
+  async updateRoom<T>(
+    code: string,
+    change: (room: Room) => T,
+  ): Promise<{ room: Room; result: T } | null> {
+    const previous = this.pendingUpdates.get(code) ?? Promise.resolve();
+    const update = previous.then(() => this.applyUpdate(code, change));
+    // A failed update must not block the next ones
+    const settled = update.then(
+      () => {},
+      () => {},
+    );
+    this.pendingUpdates.set(code, settled);
 
-    // Keep existing TTL or use default
-    const expiryTime = ttl > 0 ? ttl : ROOM_TTL;
+    try {
+      return await update;
+    } finally {
+      if (this.pendingUpdates.get(code) === settled) {
+        this.pendingUpdates.delete(code);
+      }
+    }
+  }
 
-    // Log warning if TTL is getting low (less than 1 hour)
-    if (ttl > 0 && ttl < 3600) {
-      console.log(
-        `[ROOM_TTL_WARNING] Room ${room.code}: TTL is low (${ttl}s / ${Math.round(ttl / 60)}min)`,
-        {
-          roomCode: room.code,
-          ttl,
-          roomAge: Math.round((Date.now() - room.createdAt) / 1000),
-          memberCount: room.members.size,
-        },
-      );
+  private async applyUpdate<T>(
+    code: string,
+    change: (room: Room) => T,
+  ): Promise<{ room: Room; result: T } | null> {
+    const key = this.getRoomKey(code);
+
+    for (let attempt = 0; attempt < MAX_UPDATE_ATTEMPTS; attempt++) {
+      const before = await this.redis.get(key);
+      if (!before) return null;
+
+      const room = deserializeRoom(before);
+      const result = change(room);
+      const after = serializeRoom(room);
+
+      if (
+        after === before ||
+        (await this.redis.eval(REPLACE_SCRIPT, 1, key, before, after)) === 1
+      ) {
+        return { room, result };
+      }
     }
 
-    await this.redis.setex(key, expiryTime, serializeRoom(room));
+    throw new Error(`Room ${code} could not be saved after ${MAX_UPDATE_ATTEMPTS} attempts`);
   }
 
   async deleteRoom(code: string): Promise<void> {
@@ -171,28 +218,23 @@ export class RoomStorage {
     console.log(`[CLEANUP_START] Starting cleanup cycle: ${keys.length} active room(s)`);
 
     for (const key of keys) {
-      const data = await this.redis.get(key);
-      if (!data) continue;
-
-      const room = deserializeRoom(data);
-      let modified = false;
-      const inactiveMembersRemoved: Array<{
-        id: string;
-        inactiveDuration: number;
-      }> = [];
-
-      // Remove inactive members
-      for (const [sessionId, member] of room.members) {
-        const inactiveDuration = now - member.lastActivity;
-        if (inactiveDuration > inactivityTimeout) {
-          inactiveMembersRemoved.push({
-            id: member.id,
-            inactiveDuration: Math.round(inactiveDuration / 1000), // Convert to seconds
-          });
-          room.members.delete(sessionId);
-          modified = true;
+      const updated = await this.updateRoom(key.slice(ROOM_KEY_PREFIX.length), (room) => {
+        const removed: Array<{ id: string; inactiveDuration: number }> = [];
+        for (const [sessionId, member] of room.members) {
+          const inactiveDuration = now - member.lastActivity;
+          if (inactiveDuration > inactivityTimeout) {
+            removed.push({
+              id: member.id,
+              inactiveDuration: Math.round(inactiveDuration / 1000), // Convert to seconds
+            });
+            room.members.delete(sessionId);
+          }
         }
-      }
+        return removed;
+      });
+      if (!updated) continue;
+
+      const { room, result: inactiveMembersRemoved } = updated;
 
       // Log inactive member removals
       if (inactiveMembersRemoved.length > 0) {
@@ -207,7 +249,7 @@ export class RoomStorage {
         );
       }
 
-      // Delete room if empty AND past grace period, otherwise update
+      // Delete room if empty AND past grace period
       if (room.members.size === 0) {
         const roomAge = now - room.createdAt;
         // Only delete empty rooms that are older than the grace period
@@ -222,9 +264,9 @@ export class RoomStorage {
               hadInactiveMembers: inactiveMembersRemoved.length > 0,
             },
           );
-          await this.redis.del(key);
-        } else if (modified) {
-          // Room is empty but within grace period - update to persist member removals
+          // Kept if someone joined in the meantime
+          await this.redis.eval(DELETE_SCRIPT, 1, key, serializeRoom(room));
+        } else if (inactiveMembersRemoved.length > 0) {
           console.log(
             `[CLEANUP_EMPTY_ROOM_GRACE] Room ${room.code}: Empty but within grace period, preserving room`,
             {
@@ -233,10 +275,7 @@ export class RoomStorage {
               gracePeriod: Math.round(EMPTY_ROOM_GRACE_PERIOD / 1000),
             },
           );
-          await this.updateRoom(room);
         }
-      } else if (modified) {
-        await this.updateRoom(room);
       }
     }
   }

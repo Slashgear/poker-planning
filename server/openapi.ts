@@ -3,7 +3,7 @@ import { swaggerUI } from "@hono/swagger-ui";
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
-import { RoomStorage, type RoomState } from "./storage.js";
+import { RoomStorage, type Member, type RoomState } from "./storage.js";
 import { isValidVote, isValidName, isValidRoomCode, isValidSessionId } from "./security.js";
 
 // Constants
@@ -338,40 +338,40 @@ export function createOpenAPIApp(
       return c.json({ error: "Name must be between 1 and 50 characters" }, 400);
     }
 
-    const room = await storage.getRoom(code);
-    if (!room) {
+    // Create or get session
+    const sessionId = getSessionId(c) ?? generateSessionId();
+
+    const updated = await storage.updateRoom(code, (room) => {
+      // Check if name is unique in room
+      const nameExists = Array.from(room.members.values()).some(
+        (m) => m.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (nameExists) return "name-taken";
+
+      const existingMember = room.members.get(sessionId);
+      if (!existingMember && room.members.size >= MAX_MEMBERS_PER_ROOM) return "full";
+
+      // Create member. The public ID is sent to the whole room, the session ID never is.
+      const member: Member = {
+        id: existingMember?.id ?? crypto.randomUUID(),
+        name,
+        vote: null,
+        lastActivity: Date.now(),
+      };
+      room.members.set(sessionId, member);
+      return member;
+    });
+
+    if (!updated) {
       return c.json({ error: "Room not found" }, 404);
     }
-
-    // Check if name is unique in room
-    const nameExists = Array.from(room.members.values()).some(
-      (m) => m.name.toLowerCase() === name.toLowerCase(),
-    );
-    if (nameExists) {
+    const { room, result: member } = updated;
+    if (member === "name-taken") {
       return c.json({ error: "Name already taken in this room" }, 409);
     }
-
-    // Create or get session
-    let sessionId = getSessionId(c);
-    if (!sessionId) {
-      sessionId = generateSessionId();
-    }
-
-    const existingMember = room.members.get(sessionId);
-    if (!existingMember && room.members.size >= MAX_MEMBERS_PER_ROOM) {
+    if (member === "full") {
       return c.json({ error: "Room is full" }, 403);
     }
-
-    // Create member. The public ID is sent to the whole room, the session ID never is.
-    const member = {
-      id: existingMember?.id ?? crypto.randomUUID(),
-      name,
-      vote: null as number | string | null,
-      lastActivity: Date.now(),
-    };
-
-    room.members.set(sessionId, member);
-    await storage.updateRoom(room);
 
     // Increment cumulative participants counter
     await storage.incrementStat("participants");
@@ -481,32 +481,32 @@ export function createOpenAPIApp(
       return c.json({ error: "Invalid vote value" }, 400);
     }
 
-    const room = await storage.getRoom(code);
-    if (!room) {
+    const sessionId = getSessionId(c);
+    const updated = await storage.updateRoom(code, (room) => {
+      const member = sessionId ? room.members.get(sessionId) : undefined;
+      if (!member) return null;
+
+      const previousVote = member.vote;
+      member.vote = value;
+      member.lastActivity = Date.now();
+      return { isFirstVote: previousVote === null && value !== null };
+    });
+
+    if (!updated) {
       return c.json({ error: "Room not found" }, 404);
     }
-
-    const sessionId = getSessionId(c);
     if (!sessionId) {
       return c.json({ error: "Not authenticated" }, 401);
     }
-
-    const member = room.members.get(sessionId);
-    if (!member) {
+    if (!updated.result) {
       return c.json({ error: "Not a member of this room" }, 403);
     }
 
-    // Track previous vote to increment counter only on first vote
-    const previousVote = member.vote;
-    member.vote = value;
-    member.lastActivity = Date.now();
-
     // Increment cumulative votes counter only on first vote (not on vote changes)
-    if (previousVote === null && value !== null) {
+    if (updated.result.isFirstVote) {
       await storage.incrementStat("votes");
     }
 
-    await storage.updateRoom(room);
     await broadcastToRoom(code);
 
     return c.json({ success: true });
@@ -556,18 +556,21 @@ export function createOpenAPIApp(
   app.openapi(revealRoute, async (c) => {
     const code = c.req.param("code").toUpperCase();
 
-    const room = await storage.getRoom(code);
-    if (!room) {
+    const sessionId = getSessionId(c);
+    const updated = await storage.updateRoom(code, (room) => {
+      if (!sessionId || !room.members.has(sessionId)) return false;
+
+      room.showResults = true;
+      return true;
+    });
+
+    if (!updated) {
       return c.json({ error: "Room not found" }, 404);
     }
-
-    const sessionId = getSessionId(c);
-    if (!sessionId || !room.members.has(sessionId)) {
+    if (!updated.result) {
       return c.json({ error: "Not a member of this room" }, 403);
     }
 
-    room.showResults = true;
-    await storage.updateRoom(room);
     await broadcastToRoom(code);
 
     return c.json({ success: true });
@@ -617,22 +620,24 @@ export function createOpenAPIApp(
   app.openapi(resetRoute, async (c) => {
     const code = c.req.param("code").toUpperCase();
 
-    const room = await storage.getRoom(code);
-    if (!room) {
+    const sessionId = getSessionId(c);
+    const updated = await storage.updateRoom(code, (room) => {
+      if (!sessionId || !room.members.has(sessionId)) return false;
+
+      room.showResults = false;
+      for (const member of room.members.values()) {
+        member.vote = null;
+      }
+      return true;
+    });
+
+    if (!updated) {
       return c.json({ error: "Room not found" }, 404);
     }
-
-    const sessionId = getSessionId(c);
-    if (!sessionId || !room.members.has(sessionId)) {
+    if (!updated.result) {
       return c.json({ error: "Not a member of this room" }, 403);
     }
 
-    room.showResults = false;
-    for (const member of room.members.values()) {
-      member.vote = null;
-    }
-
-    await storage.updateRoom(room);
     await broadcastToRoom(code);
 
     return c.json({ success: true });
@@ -684,29 +689,33 @@ export function createOpenAPIApp(
     const code = c.req.param("code").toUpperCase();
     const memberId = c.req.param("memberId");
 
-    const room = await storage.getRoom(code);
-    if (!room) {
+    const sessionId = getSessionId(c);
+    const updated = await storage.updateRoom(code, (room) => {
+      const removedBy = sessionId ? room.members.get(sessionId) : undefined;
+      if (!removedBy) return "not-a-member";
+
+      const target = Array.from(room.members).find(([, m]) => m.id === memberId);
+      if (!target) return "not-found";
+
+      room.members.delete(target[0]);
+      return removedBy;
+    });
+
+    if (!updated) {
       return c.json({ error: "Room not found" }, 404);
     }
-
-    const sessionId = getSessionId(c);
-    if (!sessionId || !room.members.has(sessionId)) {
+    const { room, result: removedBy } = updated;
+    if (removedBy === "not-a-member") {
       return c.json({ error: "Not a member of this room" }, 403);
     }
-
-    const target = Array.from(room.members).find(([, m]) => m.id === memberId);
-    if (!target) {
+    if (removedBy === "not-found") {
       return c.json({ error: "Member not found" }, 404);
     }
-
-    const removedBy = room.members.get(sessionId);
-    room.members.delete(target[0]);
-    await storage.updateRoom(room);
 
     console.log(`[MEMBER_REMOVED_MANUALLY] Room ${code}: Member ${memberId} removed`, {
       roomCode: code,
       removedMemberId: memberId,
-      removedBy: removedBy?.id,
+      removedBy: removedBy.id,
       remainingMembers: room.members.size,
     });
 
@@ -767,15 +776,15 @@ export function createOpenAPIApp(
       try {
         // Read the room again after each wait: update the activity, send the state, ping
         for (let first = true; !stream.aborted && !stream.closed; first = false) {
-          const latestRoom = await storage.getRoom(code);
-          const latestMember = latestRoom?.members.get(sessionId);
-          if (!latestRoom || !latestMember) break;
-
-          latestMember.lastActivity = Date.now();
-          await storage.updateRoom(latestRoom);
+          const updated = await storage.updateRoom(code, (latestRoom) => {
+            const latestMember = latestRoom.members.get(sessionId);
+            if (latestMember) latestMember.lastActivity = Date.now();
+            return latestMember !== undefined;
+          });
+          if (!updated?.result) break;
 
           if (first) {
-            sendUpdate(getRoomState(latestRoom));
+            sendUpdate(getRoomState(updated.room));
           } else {
             await stream.writeSSE({ data: "ping", event: "ping" });
           }

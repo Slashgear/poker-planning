@@ -5,7 +5,8 @@ import RedisMock from "ioredis-mock";
 const redis = new RedisMock();
 vi.mock("./redis.js", () => ({ getRedisClient: () => redis }));
 
-const { app, roomClients } = await import("./app.js");
+const { app, roomClients, storage } = await import("./app.js");
+const { RoomStorage } = await import("./storage.js");
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -23,6 +24,13 @@ async function join(code: string, name: string, cookie = "") {
   const session = res.headers.get("set-cookie")?.match(/session_id=([^;]+)/)?.[1] ?? "";
   return { res, session, cookie: `session_id=${session}`, body: (await res.json()) as any };
 }
+
+const vote = (code: string, cookie: string, value: number | null) =>
+  app.request(`/api/rooms/${code}/vote`, {
+    method: "POST",
+    headers: { ...JSON_HEADERS, Cookie: cookie },
+    body: JSON.stringify({ value }),
+  });
 
 const openStream = (code: string, cookie = "") =>
   app.request(`/api/rooms/${code}/events`, { headers: { Cookie: cookie } });
@@ -74,6 +82,69 @@ describe("session secrecy", () => {
     const code = await createRoom();
     const { session } = await join(code, "Alice", `session_id=${"x".repeat(4000)}`);
     expect(session).toHaveLength(36);
+  });
+});
+
+describe("simultaneous actions", () => {
+  it("keeps every vote", async () => {
+    const code = await createRoom();
+    const members = [];
+    for (let i = 0; i < 10; i++) members.push(await join(code, `member-${i}`));
+
+    const responses = await Promise.all(members.map((m) => vote(code, m.cookie, 5)));
+
+    expect(responses.map((r) => r.status)).toEqual(Array(10).fill(200));
+    const room = await storage.getRoom(code);
+    expect([...room!.members.values()].map((m) => m.vote)).toEqual(Array(10).fill(5));
+  });
+
+  it("keeps a vote saved by another instance while a member connects", async () => {
+    const code = await createRoom();
+    const alice = await join(code, "Alice");
+    const bob = await join(code, "Bob");
+
+    // Opening a stream checks the member, then saves their activity. The vote lands in between.
+    const other = new RoomStorage();
+    const get = redis.get.bind(redis);
+    vi.spyOn(redis, "get")
+      .mockImplementationOnce((key) => get(key))
+      .mockImplementationOnce(async (key) => {
+        const data = await get(key);
+        await other.updateRoom(code, (room) => {
+          room.members.get(alice.session)!.vote = 8;
+        });
+        return data;
+      });
+    const reader = (await openStream(code, bob.cookie)).body!.getReader();
+    await readChunk(reader);
+
+    expect((await storage.getRoom(code))?.members.get(alice.session)?.vote).toBe(8);
+    await reader.cancel();
+  });
+
+  it("keeps every member, and only one per name", async () => {
+    const code = await createRoom();
+
+    const joined = await Promise.all(["Alice", "Bob", "Carol", "alice"].map((n) => join(code, n)));
+
+    expect(joined.map((j) => j.res.status).sort()).toEqual([200, 200, 200, 409]);
+    expect((await storage.getRoom(code))?.members.size).toBe(3);
+  });
+
+  it("does not bring back a member removed during their vote", async () => {
+    const code = await createRoom();
+    const alice = await join(code, "Alice");
+    const bob = await join(code, "Bob");
+
+    await Promise.all([
+      app.request(`/api/rooms/${code}/members/${bob.body.memberId}`, {
+        method: "DELETE",
+        headers: { Cookie: alice.cookie },
+      }),
+      vote(code, bob.cookie, 5),
+    ]);
+
+    expect((await storage.getRoom(code))?.members.has(bob.session)).toBe(false);
   });
 });
 
