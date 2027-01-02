@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { RoomStorage } from "./storage.js";
+import { RoomStorage, type Room } from "./storage.js";
 import RedisMock from "ioredis-mock";
 
 // Mock the redis module
@@ -17,6 +17,17 @@ describe("RoomStorage", () => {
     // Clear all keys before each test
     const redis = (storage as any).redis;
     await redis.flushall();
+  });
+
+  // Replace the whole stored room
+  const save = (room: Room) =>
+    storage.updateRoom(room.code, (stored) => Object.assign(stored, room));
+
+  const member = (id: string, lastActivity = Date.now()) => ({
+    id,
+    name: id,
+    vote: null,
+    lastActivity,
   });
 
   describe("createRoom", () => {
@@ -60,7 +71,7 @@ describe("RoomStorage", () => {
         vote: 5,
         lastActivity: Date.now(),
       });
-      await storage.updateRoom(room);
+      await save(room);
 
       const retrieved = await storage.getRoom("ABC123");
       expect(retrieved?.members.size).toBe(1);
@@ -72,7 +83,7 @@ describe("RoomStorage", () => {
     it("updates an existing room", async () => {
       const room = await storage.createRoom("ABC123");
       room.showResults = true;
-      await storage.updateRoom(room);
+      await save(room);
 
       const updated = await storage.getRoom("ABC123");
       expect(updated?.showResults).toBe(true);
@@ -89,13 +100,97 @@ describe("RoomStorage", () => {
       const room = await storage.getRoom("ABC123");
       if (room) {
         room.showResults = true;
-        await storage.updateRoom(room);
+        await save(room);
       }
 
       // TTL should be preserved (approximately)
       const ttlAfter = await redis.ttl("room:ABC123");
       expect(ttlAfter).toBeGreaterThan(0);
       expect(Math.abs(ttlBefore - ttlAfter)).toBeLessThan(2);
+    });
+  });
+
+  describe("concurrent updates", () => {
+    // Another server instance saves the room right after this one has read it
+    const afterNextRead = (action: () => Promise<unknown>) => {
+      const redis = (storage as any).redis;
+      const get = redis.get.bind(redis);
+      vi.spyOn(redis, "get").mockImplementationOnce(async (key) => {
+        const data = await get(key);
+        await action();
+        return data;
+      });
+    };
+
+    it("keeps the changes of two instances", async () => {
+      const other = new RoomStorage();
+      const room = await storage.createRoom("ABC123");
+      room.members.set("alice", member("alice"));
+      room.members.set("bob", member("bob"));
+      await save(room);
+
+      afterNextRead(() =>
+        other.updateRoom("ABC123", (r) => void (r.members.get("alice")!.vote = 5)),
+      );
+      await storage.updateRoom("ABC123", (r) => void (r.members.get("bob")!.lastActivity = 1));
+
+      const saved = await storage.getRoom("ABC123");
+      expect(saved?.members.get("alice")?.vote).toBe(5);
+      expect(saved?.members.get("bob")?.lastActivity).toBe(1);
+    });
+
+    it("keeps every change when two instances update the room many times", async () => {
+      const other = new RoomStorage();
+      await storage.createRoom("ABC123");
+
+      await Promise.all(
+        Array.from({ length: 40 }, (_, i) =>
+          (i % 2 ? storage : other).updateRoom("ABC123", (r) => {
+            r.members.set(`user${i}`, member(`user${i}`));
+          }),
+        ),
+      );
+
+      expect((await storage.getRoom("ABC123"))?.members.size).toBe(40);
+    });
+
+    it("does not recreate a room deleted in the meantime", async () => {
+      await storage.createRoom("ABC123");
+      afterNextRead(() => storage.deleteRoom("ABC123"));
+
+      const updated = await storage.updateRoom("ABC123", (r) => void (r.showResults = true));
+
+      expect(updated).toBeNull();
+      expect(await storage.roomExists("ABC123")).toBe(false);
+    });
+
+    it("continues after a failed update", async () => {
+      await storage.createRoom("ABC123");
+      const failing = storage.updateRoom("ABC123", () => {
+        throw new Error("boom");
+      });
+      const next = storage.updateRoom("ABC123", (r) => void (r.showResults = true));
+
+      await expect(failing).rejects.toThrow("boom");
+      expect((await next)?.room.showResults).toBe(true);
+    });
+
+    it("does not delete an empty room that someone is joining", async () => {
+      const redis = (storage as any).redis;
+      const room = await storage.createRoom("ABC123");
+      room.createdAt = Date.now() - 65 * 60 * 1000;
+      await save(room);
+
+      const evaluate = redis.eval.bind(redis);
+      vi.spyOn(redis, "eval").mockImplementationOnce(async (...args) => {
+        await new RoomStorage().updateRoom("ABC123", (r) => {
+          r.members.set("alice", member("alice"));
+        });
+        return evaluate(...args);
+      });
+      await storage.cleanupInactiveMembers(120 * 60 * 1000);
+
+      expect((await storage.getRoom("ABC123"))?.members.has("alice")).toBe(true);
     });
   });
 
@@ -145,7 +240,7 @@ describe("RoomStorage", () => {
         lastActivity: now - 130 * 60 * 1000, // 130 minutes ago (past 120 min timeout)
       });
 
-      await storage.updateRoom(room);
+      await save(room);
 
       // Cleanup with 120 minute timeout (matches INACTIVITY_TIMEOUT)
       await storage.cleanupInactiveMembers(120 * 60 * 1000);
@@ -176,7 +271,7 @@ describe("RoomStorage", () => {
         lastActivity: now - 130 * 60 * 1000,
       });
 
-      await storage.updateRoom(room);
+      await save(room);
       await storage.cleanupInactiveMembers(120 * 60 * 1000);
 
       const deleted = await storage.getRoom("ABC123");
@@ -198,7 +293,7 @@ describe("RoomStorage", () => {
         lastActivity: now - 130 * 60 * 1000, // 130 minutes ago (past 120 min timeout)
       });
 
-      await storage.updateRoom(room);
+      await save(room);
       await storage.cleanupInactiveMembers(120 * 60 * 1000);
 
       // Room should still exist because it's within grace period
@@ -219,7 +314,7 @@ describe("RoomStorage", () => {
         lastActivity: now - 30 * 60 * 1000, // 30 minutes ago (less than 120 min timeout)
       });
 
-      await storage.updateRoom(room);
+      await save(room);
       await storage.cleanupInactiveMembers(120 * 60 * 1000);
 
       const updated = await storage.getRoom("ABC123");
@@ -237,7 +332,7 @@ describe("RoomStorage", () => {
         vote: null,
         lastActivity: now,
       });
-      await storage.updateRoom(room1);
+      await save(room1);
 
       // Room 2 - all inactive, created 65 minutes ago (past 60 min grace period)
       const room2 = await storage.createRoom("ROOM002");
@@ -248,7 +343,7 @@ describe("RoomStorage", () => {
         vote: null,
         lastActivity: now - 130 * 60 * 1000, // 130 minutes ago (past 120 min timeout)
       });
-      await storage.updateRoom(room2);
+      await save(room2);
 
       await storage.cleanupInactiveMembers(120 * 60 * 1000);
 
@@ -273,7 +368,7 @@ describe("RoomStorage", () => {
           vote: null,
           lastActivity: now,
         });
-        await storage.updateRoom(room);
+        await save(room);
       }
 
       // Run cleanup - should process all rooms without blocking
@@ -307,7 +402,7 @@ describe("RoomStorage", () => {
         vote: 8,
         lastActivity: now,
       });
-      await storage.updateRoom(room1);
+      await save(room1);
 
       const room2 = await storage.createRoom("ROOM002");
       room2.members.set("user3", {
@@ -316,7 +411,7 @@ describe("RoomStorage", () => {
         vote: null,
         lastActivity: now,
       });
-      await storage.updateRoom(room2);
+      await save(room2);
 
       const stats = await storage.getStats();
 
@@ -339,7 +434,7 @@ describe("RoomStorage", () => {
           vote: i % 3 === 0 ? 5 : null, // Every 3rd user votes
           lastActivity: now,
         });
-        await storage.updateRoom(room);
+        await save(room);
       }
 
       const stats = await storage.getStats();

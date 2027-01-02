@@ -29,6 +29,11 @@ This is a poker planning web application for agile task estimation using the Fib
   - Safe for production at scale (tested with 150+ concurrent rooms)
   - Located in `server/storage.ts` (`scanKeys()` method)
 
+### Concurrent Updates
+- A room is stored as one JSON value, so always change it with `storage.updateRoom(code, change)`
+- Never read a room with `getRoom()` to save it later: votes sent in between would be lost
+- `change` may run several times (another instance can save the room first): keep side effects out of it
+
 ### API Structure
 - `POST /api/rooms` - Create room
 - `POST /api/rooms/:code/join` - Join with name
