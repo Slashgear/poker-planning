@@ -1,10 +1,12 @@
 # Build stage
-FROM oven/bun:1.5.0-alpine AS builder
+# Not Alpine: there, the Vite build crashed on amd64 (tested under emulation)
+FROM oven/bun:1.5.0 AS builder
 
 WORKDIR /app
 
 # Install compression tools (stable layer, rarely changes)
-RUN apk add --no-cache brotli zstd zopfli
+RUN apt-get update && apt-get install -y --no-install-recommends brotli zstd zopfli \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy package files
 COPY package.json bun.lock ./
@@ -26,7 +28,7 @@ RUN find dist -type f \( -name "*.js" -o -name "*.css" -o -name "*.html" -o -nam
     done
 
 # Production stage - Bun server serving both API and static files
-FROM oven/bun:1.5.0-alpine AS production
+FROM oven/bun:1.5.0-slim AS production
 
 WORKDIR /app
 
