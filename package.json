@@ -37,7 +37,7 @@
     "@types/canvas-confetti": "1.9.0",
     "@types/node": "24.19.2",
     "autoprefixer": "10.6.1",
-    "happy-dom": "20.14.6",
+    "happy-dom": "21.0.4",
     "husky": "9.1.7",
     "ioredis-mock": "8.13.1",
     "oxfmt": "0.74.0",
@@ -47,8 +47,8 @@
     "sharp": "0.35.5",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
-    "vite": "7.3.7",
-    "vitest": "4.0.18"
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -56,11 +56,11 @@
     ]
   },
   "dependencies": {
-    "@hono/node-server": "1.19.17",
-    "@hono/swagger-ui": "0.6.1",
-    "@hono/zod-openapi": "1.6.3",
+    "@hono/node-server": "2.2.0",
+    "@hono/swagger-ui": "0.6.5",
+    "@hono/zod-openapi": "1.7.3",
     "canvas-confetti": "1.9.4",
-    "hono": "4.13.13",
+    "hono": "4.13.28",
     "ioredis": "5.11.1",
     "preact": "10.29.8",
     "preact-iso": "2.12.2",
