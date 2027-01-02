@@ -6,14 +6,15 @@
   "main": "index.js",
   "scripts": {
     "dev": "vite",
-    "dev:server": "tsx server/index.ts",
-    "build": "tsc && vite build",
-    "build:analyze": "ANALYZE=true pnpm build",
+    "dev:server": "bun server/index.ts",
+    "build": "bun run typecheck && vite build",
+    "build:analyze": "ANALYZE=true bun run build",
     "preview": "vite preview",
-    "lint": "oxlint src server tests",
-    "format": "oxfmt --check src server tests",
+    "lint:check": "bun lint src server tests",
+    "format": "bun fmt --check src server tests",
+    "typecheck": "bun check",
     "test": "playwright test",
-    "test:unit": "vitest run",
+    "test:unit": "bun test server src",
     "test:ui": "playwright test --ui",
     "test:headed": "playwright test --headed",
     "test:report": "playwright show-report",
@@ -23,8 +24,8 @@
     "test:load:stress": "k6 run tests/load/scenarios/stress-test.js",
     "test:load:realistic": "k6 run tests/load/scenarios/realistic-sessions-test.js",
     "test:load:sse": "k6 run tests/load/scenarios/sse-endurance-test.js",
-    "test:load:all": "pnpm test:load:basic && pnpm test:load:spike && pnpm test:load:stress",
-    "screenshots": "tsx scripts/generate-screenshots.ts"
+    "test:load:all": "bun run test:load:basic && bun run test:load:spike && bun run test:load:stress",
+    "screenshots": "bun scripts/generate-screenshots.ts"
   },
   "keywords": [],
   "author": "Antoine Caron (@Slashgear)",
@@ -34,29 +35,18 @@
     "@preact/preset-vite": "2.10.6",
     "@tailwindcss/postcss": "4.3.3",
     "@testing-library/preact": "3.2.6",
+    "@types/bun": "1.5.0",
     "@types/canvas-confetti": "1.9.0",
-    "@types/node": "24.19.2",
     "autoprefixer": "10.6.1",
     "happy-dom": "21.0.4",
     "husky": "9.1.7",
     "ioredis-mock": "8.13.1",
-    "oxfmt": "0.74.0",
-    "oxlint": "1.89.0",
     "postcss": "8.5.31",
     "rollup-plugin-visualizer": "7.1.1",
-    "sharp": "0.35.5",
     "tailwindcss": "4.3.3",
-    "typescript": "5.9.3",
-    "vite": "7.3.8",
-    "vitest": "4.1.12"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "sharp"
-    ]
+    "vite": "7.3.8"
   },
   "dependencies": {
-    "@hono/node-server": "2.2.0",
     "@hono/swagger-ui": "0.6.5",
     "@hono/zod-openapi": "1.7.3",
     "canvas-confetti": "1.9.4",
@@ -64,7 +54,7 @@
     "ioredis": "5.11.1",
     "preact": "10.29.8",
     "preact-iso": "2.12.2",
-    "tsx": "4.23.15",
     "zod": "4.6.7"
-  }
+  },
+  "packageManager": "bun@1.5.0"
 }

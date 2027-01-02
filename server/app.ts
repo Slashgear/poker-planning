@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
-import { serveStatic } from "@hono/node-server/serve-static";
+import { serveStatic } from "hono/bun";
 import { randomInt } from "crypto";
 import { existsSync } from "fs";
 import { RoomStorage, type Room, type RoomState } from "./storage.js";

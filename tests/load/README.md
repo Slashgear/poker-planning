@@ -12,7 +12,7 @@ This directory contains comprehensive load testing scenarios for the Poker Plann
 **Use case**: Continuous integration smoke test
 
 ```bash
-pnpm test:load:basic
+bun run test:load:basic
 ```
 
 **What it tests**:
@@ -40,7 +40,7 @@ pnpm test:load:basic
 **Use case**: Handle unexpected traffic spikes (e.g., viral link)
 
 ```bash
-pnpm test:load:spike
+bun run test:load:spike
 ```
 
 **What it tests**:
@@ -64,7 +64,7 @@ pnpm test:load:spike
 **Use case**: Capacity planning and performance limits
 
 ```bash
-pnpm test:load:stress
+bun run test:load:stress
 ```
 
 **Stages**:
@@ -93,7 +93,7 @@ pnpm test:load:stress
 **Use case**: Production load simulation with realistic behavior
 
 ```bash
-pnpm test:load:realistic
+bun run test:load:realistic
 ```
 
 **Realistic behaviors**:
@@ -138,7 +138,7 @@ pnpm test:load:realistic
 **Use case**: Test persistent connection handling and memory stability
 
 ```bash
-pnpm test:load:sse
+bun run test:load:sse
 ```
 
 **What it simulates**:
@@ -180,17 +180,17 @@ pnpm test:load:sse
 
 1. **Install k6**
 2. **Start Redis**: `docker-compose up -d redis`
-3. **Start server**: `REDIS_URL=redis://localhost:6379 pnpm run dev:server`
+3. **Start server**: `REDIS_URL=redis://localhost:6379 bun run dev:server`
 
 ### Run Individual Tests
 
 ```bash
-pnpm test:load:basic       # Basic workflow
-pnpm test:load:spike       # Spike test
-pnpm test:load:stress      # Stress test (1000 users)
-pnpm test:load:realistic   # Realistic sessions (NEW)
-pnpm test:load:sse         # SSE endurance (NEW)
-pnpm test:load:all         # All standard tests
+bun run test:load:basic       # Basic workflow
+bun run test:load:spike       # Spike test
+bun run test:load:stress      # Stress test (1000 users)
+bun run test:load:realistic   # Realistic sessions (NEW)
+bun run test:load:sse         # SSE endurance (NEW)
+bun run test:load:all         # All standard tests
 ```
 
 ---

@@ -9,8 +9,6 @@ on:
     branches: [main]
 
 env:
-  PNPM_VERSION: 10.17.0
-  NODE_VERSION: 22
   # GitHub Container Registry
   REGISTRY: ghcr.io
   # Scaleway Serverless Container
@@ -23,25 +21,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Cache node_modules
         uses: actions/cache/save@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
   # Job: Linting and type checking
   lint:
@@ -50,31 +42,25 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Type check
-        run: pnpm exec tsc --noEmit
+        run: bun run typecheck
 
       - name: Lint
-        run: pnpm lint
+        run: bun run lint:check
 
       - name: Check formatting
-        run: pnpm format
+        run: bun run format
 
   # Job: Unit tests
   test-unit:
@@ -83,25 +69,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Run unit tests
-        run: pnpm test:unit
+        run: bun run test:unit
 
   # Job: E2E tests with Playwright
   test-e2e:
@@ -122,28 +102,22 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium
 
       - name: Run E2E tests
-        run: pnpm test
+        run: bun run test
 
       - name: Generate E2E Test Summary
         if: always()
@@ -207,22 +181,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Install k6
         run: |
@@ -233,7 +201,7 @@ jobs:
 
       - name: Start application server
         run: |
-          pnpm run dev:server &
+          bun run dev:server &
           echo $! > server.pid
           # Wait for server to be ready
           timeout 30 bash -c 'until curl -f http://localhost:3001/api/health; do sleep 1; done'
@@ -244,7 +212,7 @@ jobs:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 10
-          command: pnpm run test:load:basic
+          command: bun run test:load:basic
         env:
           API_URL: http://localhost:3001
 
@@ -255,7 +223,7 @@ jobs:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 10
-          command: pnpm run test:load:spike
+          command: bun run test:load:spike
         env:
           API_URL: http://localhost:3001
 
@@ -285,28 +253,22 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Run security audit
         id: audit
         continue-on-error: true
         run: |
-          pnpm audit --audit-level=moderate --json > audit-report.json || true
+          bun audit --audit-level=moderate --json > audit-report.json || true
 
       - name: Generate Security Audit Summary
         if: always()
@@ -316,11 +278,11 @@ jobs:
 
           if [ -f "audit-report.json" ]; then
             # Parse vulnerabilities
-            CRITICAL=$(jq '.metadata.vulnerabilities.critical // 0' audit-report.json)
-            HIGH=$(jq '.metadata.vulnerabilities.high // 0' audit-report.json)
-            MODERATE=$(jq '.metadata.vulnerabilities.moderate // 0' audit-report.json)
-            LOW=$(jq '.metadata.vulnerabilities.low // 0' audit-report.json)
-            TOTAL=$(jq '.metadata.vulnerabilities.total // 0' audit-report.json)
+            CRITICAL=$(jq '[.[][] | select(.severity == "critical")] | length' audit-report.json)
+            HIGH=$(jq '[.[][] | select(.severity == "high")] | length' audit-report.json)
+            MODERATE=$(jq '[.[][] | select(.severity == "moderate")] | length' audit-report.json)
+            LOW=$(jq '[.[][] | select(.severity == "low")] | length' audit-report.json)
+            TOTAL=$(jq '[.[][]] | length' audit-report.json)
 
             if [ "$TOTAL" -eq 0 ]; then
               echo "### ✅ No vulnerabilities found!" >> $GITHUB_STEP_SUMMARY
@@ -353,25 +315,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Check outdated dependencies
-        run: pnpm outdated || true
+        run: bun outdated || true
 
   # Job: Production build
   build:
@@ -381,27 +337,21 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          bun-version-file: package.json
 
       - name: Restore node_modules
         uses: actions/cache/restore@v5
         with:
           path: node_modules
-          key: node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+          key: node-modules-${{ hashFiles('bun.lock') }}
 
       - name: Build
         run: |
           START_TIME=$(date +%s)
-          pnpm run build
+          bun run build
           END_TIME=$(date +%s)
           BUILD_TIME=$((END_TIME - START_TIME))
           echo "BUILD_TIME=${BUILD_TIME}" >> $GITHUB_ENV

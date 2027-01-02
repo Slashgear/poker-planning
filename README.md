@@ -72,25 +72,25 @@ Celebrate when everyone agrees!
 ### Backend
 - **Hono** - Lightweight web framework
 - **Server-Sent Events** for real-time synchronization
-- **Node.js** with TypeScript
+- **Bun** with TypeScript
 - **Redis/Valkey** - Distributed storage for horizontal scaling
 - **ioredis** - Redis/Valkey client with connection pooling
 
 ### Tests
 - **Playwright** for end-to-end tests
-- **Vitest** for unit tests
+- **bun test** for unit tests
 - **k6** for load and performance testing
 
 ### Linting & Formatting
-- **oxlint** for fast JavaScript/TypeScript linting
-- **oxfmt** for code formatting
+- **bun lint** for JavaScript/TypeScript linting
+- **bun fmt** for code formatting
+- **bun check** for type checking
 
 ## Quick Start
 
 ### Prerequisites
 
-- Node.js 24+
-- pnpm 10+
+- Bun 1.5.0+
 - **Redis or Valkey** (local or remote instance)
 
 ### Installation
@@ -101,10 +101,10 @@ git clone <url>
 cd poker-planning
 
 # Install dependencies
-pnpm install
+bun install
 
 # Install Playwright browsers (for tests)
-pnpm exec playwright install chromium
+bunx playwright install chromium
 
 # Configure environment variables
 cp .env.example .env
@@ -139,8 +139,8 @@ docker-compose down
 REDIS_URL=redis://localhost:6379
 
 # Then run the dev servers manually:
-# Terminal 1: pnpm run dev:server
-# Terminal 2: pnpm run dev
+# Terminal 1: bun run dev:server
+# Terminal 2: bun run dev
 ```
 
 ### Storage Backend Setup
@@ -202,10 +202,10 @@ The application requires 2 servers running in parallel:
 
 ```bash
 # Terminal 1 - API server
-pnpm run dev:server
+bun run dev:server
 
 # Terminal 2 - Vite frontend
-pnpm run dev
+bun run dev
 ```
 
 Then open:
@@ -228,23 +228,23 @@ Then open:
 
 ```bash
 # Run all E2E tests
-pnpm test
+bun run test
 
 # Interactive mode with UI
-pnpm test:ui
+bun run test:ui
 
 # With visible browser
-pnpm test:headed
+bun run test:headed
 
 # View HTML report
-pnpm test:report
+bun run test:report
 ```
 
-### Unit Tests (Vitest)
+### Unit Tests
 
 ```bash
 # Run unit tests
-pnpm test:unit
+bun run test:unit
 ```
 
 ### Load Tests (k6)
@@ -257,13 +257,13 @@ Load testing ensures the application can handle expected traffic and identifies 
 
 ```bash
 # Quick validation (1 user, 1 minute)
-pnpm run test:load:smoke
+bun run test:load:smoke
 
 # Basic workflow (20 concurrent users, 3.5min)
-pnpm run test:load:basic
+bun run test:load:basic
 
 # Spike test (sudden surge to 100 users)
-pnpm run test:load:spike
+bun run test:load:spike
 ```
 
 #### Heavy Tests (manual/nightly/releases)
@@ -272,16 +272,16 @@ These production-ready tests run in a dedicated GitHub Actions workflow to avoid
 
 ```bash
 # Stress test (up to 1000 concurrent users, 17min)
-pnpm run test:load:stress
+bun run test:load:stress
 
 # Realistic sessions (500 users across 50-100 rooms, 18min)
-pnpm run test:load:realistic
+bun run test:load:realistic
 
 # SSE endurance (1000 concurrent connections for 10+ minutes, 20min)
-pnpm run test:load:sse
+bun run test:load:sse
 
 # Run all heavy tests (~55min total)
-pnpm run test:load:all
+bun run test:load:all
 ```
 
 **Performance Thresholds**:
@@ -320,7 +320,7 @@ The application follows WCAG 2.1 Level AA guidelines.
 
 **axe-core** runs automatically in development mode:
 ```bash
-pnpm run dev
+bun run dev
 # Open browser console to see accessibility violations
 ```
 
@@ -337,10 +337,10 @@ pnpm run dev
 
 ```bash
 # Run linter
-pnpm lint
+bun run lint:check
 
 # Format code
-pnpm format
+bun run format
 ```
 
 ## Project Structure
@@ -451,17 +451,17 @@ graph TB
 ## Available Scripts
 
 ```bash
-pnpm run dev          # Start Vite dev server
-pnpm run dev:server   # Start API server
-pnpm run build        # Production build
-pnpm run preview      # Preview build
-pnpm lint             # Run linter
-pnpm format           # Format code
-pnpm test             # Run Playwright tests
-pnpm test:ui          # Tests in interactive UI mode
-pnpm test:headed      # Tests with visible browser
-pnpm test:report      # Show test report
-pnpm screenshots      # Generate example screenshots
+bun run dev          # Start Vite dev server
+bun run dev:server   # Start API server
+bun run build        # Production build
+bun run preview      # Preview build
+bun run lint:check             # Run linter
+bun run format           # Format code
+bun run test             # Run Playwright tests
+bun run test:ui          # Tests in interactive UI mode
+bun run test:headed      # Tests with visible browser
+bun run test:report      # Show test report
+bun run screenshots      # Generate example screenshots
 ```
 
 ## Contributing

@@ -1,0 +1,10 @@
+[test]
+environment = "happy-dom"
+
+[fmt]
+flavor = "oxfmt"
+printWidth = 100
+
+[[lint.overrides]]
+files = ["tests/load/**"]
+globals = { __ENV = "readonly", __ITER = "readonly", __VU = "readonly" } # Provided by k6
