@@ -336,6 +336,8 @@ jobs:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@v6
+        with:
+          lfs: true # The images in public/
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -394,6 +396,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          lfs: true # The images in public/
 
       - name: Download build artifacts
         uses: actions/download-artifact@v7
